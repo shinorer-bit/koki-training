@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="こうきトレ">
 <meta name="theme-color" content="#0c1626">
-<title>光揮トレーニング v0.1</title>
+<title>光揮トレーニング v0.3</title>
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html,body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700;900&family=Barlow+Condensed:wght@600;700&display=swap">
@@ -124,6 +124,25 @@ p{margin:0}
 input[type=number],input[type=date],input[type=text],input[type=url],textarea{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--ground);padding:8px 10px;font-size:16px}
 textarea{min-height:120px;font-family:ui-monospace,monospace;font-size:12px}
 .sep{height:1px;background:var(--line)}
+/* v0.3 かんたんモード */
+.vs{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;text-align:center}
+.vs .side{display:flex;flex-direction:column;gap:2px;min-width:0}
+.vs .who{font-size:12.5px;font-weight:900;color:var(--muted)}
+.vs .pts{font-family:var(--f-num);font-size:40px;line-height:1;font-weight:700}
+.vs .mid{font-family:var(--f-display);font-size:20px;color:var(--gold)}
+.quest{display:flex;align-items:center;gap:12px;width:100%;text-align:left;min-height:64px;padding:12px;border-radius:14px;background:var(--panel-2);border:1.5px solid var(--line)}
+.quest[aria-pressed="true"]{background:rgba(111,207,151,.14);border-color:var(--ok)}
+.quest .q-n{width:32px;height:32px;flex:none;border-radius:50%;display:grid;place-items:center;font-family:var(--f-num);font-weight:700;font-size:18px;background:var(--ground);color:var(--gold)}
+.quest[aria-pressed="true"] .q-n{background:var(--ok);color:#06210f}
+.mgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mcard{min-height:58px;border-radius:12px;background:var(--panel);border:1.5px solid var(--line);font-weight:800;font-size:13.5px;line-height:1.3;padding:8px 10px;text-align:left;display:flex;align-items:center;gap:8px}
+.mcard[aria-pressed="true"]{background:rgba(224,184,74,.14);border-color:var(--gold);color:var(--gold)}
+.mcard .dot{width:8px;height:8px}
+.chest{display:block;width:100%;border:2px dashed rgba(224,184,74,.55);border-radius:16px;background:rgba(224,184,74,.06);padding:14px;text-align:center;font-weight:900}
+.chest.ready{border-style:solid;background:var(--gold);color:var(--gold-ink);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
+.qbtn{min-height:40px;border-radius:999px;border:1.5px solid var(--line);background:var(--panel);font-weight:900;font-size:13.5px;padding:0 12px}
+.qbtn[aria-pressed="true"]{border-color:var(--gold);color:var(--gold);background:rgba(224,184,74,.12)}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -499,11 +518,15 @@ function rowsToGames(rows){
 }
 /* 習い事・チームの日の自動記録（休んだ日だけ本人が「休み」にする） */
 const AUTO_FROM = '2026-10-09';
+const CASQ_OFF = ['2026-12-01','2027-01-31'];
+const HOLIDAYS = ['2026-11-03','2026-11-23','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02','2027-01-03','2027-01-11','2027-02-11','2027-02-23','2027-03-22'];   // 祝日・年末年始（カレンダーがない日だけに使う）   // キャスク休会中（カレンダーがない日の固定予定でも「行った」にしない）
 function autoCredit(){
   const tk = dk(new Date(new Date().setHours(12,0,0,0)));
   const nowMin = new Date().getHours()*60 + new Date().getMinutes();
   const games = new Set((S.games||[]).map(g=>g.date));
-  Object.keys(S.calDays||{}).forEach(k=>{
+  const keys = new Set(Object.keys(S.calDays||{}));
+  for(let d = addDays(parseDk(tk), -21); dk(d) <= tk; d = addDays(d,1)){ const k = dk(d); if(k >= AUTO_FROM) keys.add(k); }
+  keys.forEach(k=>{
     if(k < AUTO_FROM || k > tk) return;
     const P = dayPlan(k); const D = day(k);
     D.cancelled = D.cancelled||{};
@@ -580,7 +603,9 @@ function buildPlan(k, evs){
 function dayPlan(k){
   if(S.calDays && S.calDays[k]) return buildPlan(k, S.calDays[k]);
   const w = parseDk(k).getDay(); const W = WEEK[w];
-  return Object.assign({src:'week', team:!!W.weekend, off:!!W.weekend, banners:[], offs:[]}, W);
+  if(HOLIDAYS.includes(k) && !W.weekend) return {src:'week', team:false, off:true, home:m(9), items:[], banners:[], offs:[]};   // 祝日は固定予定を使わない
+  const items = W.items.filter(it=>!(it.id==='casq' && k>=CASQ_OFF[0] && k<=CASQ_OFF[1]));
+  return Object.assign({src:'week', team:!!W.weekend, off:!!W.weekend, banners:[], offs:[]}, W, {items});
 }
 
 /* ---------- 日付（日本時間のまま扱う。toISOStringは使わない） ---------- */
@@ -627,6 +652,7 @@ function dayXP(k, D){
   if(D.backDone) t[7] += 5;
   Object.keys(D.jinkaku||{}).forEach(id=>{ if(D.jinkaku[id]) t[6] += 10; });
   if(D.height) t[7] += 10;
+  if(D.chest) t[0] += D.chest;
   if(goalHit(k, D)){ const g = activeGoal(k); t[g.th] += 15; }
   return t;
 }
@@ -648,12 +674,19 @@ function summary(){
   });
   // 継続日数と節目ボーナス
   let run = 0, prev = null; const reached = {7:false,30:false,100:false}; const bonusAt = {7:50,30:200,100:500};
-  let bonus = 0;
+  let bonus = 0; const ticketUsed = {};
   if(keys.length){
     const first = parseDk(keys[0]);
     for(let d = first; dk(d) <= tk; d = addDays(d,1)){
       const k = dk(d);
-      if(active(S.days[k])) run++; else if(k !== tk) run = 0;
+      const DD = S.days[k];
+      if(active(DD)) run++;
+      else if(k !== tk){
+        const wk = dk(addDays(d, -((d.getDay()+6)%7)));
+        if(DD && (DD.team || DD.rest)){ /* チームの日・休養日は継続がとぎれない */ }
+        else if(!ticketUsed[wk]){ ticketUsed[wk] = k; }   // おやすみチケット（週1まい）
+        else run = 0;
+      }
       [7,30,100].forEach(n=>{ if(run>=n && !reached[n]){ reached[n]=true; bonus += bonusAt[n]; if(k>=mk) week += bonusAt[n]; } });
     }
   }
@@ -662,7 +695,8 @@ function summary(){
   const streak = active(S.days[tk]) ? run : (run); // 今日まだでも昨日までの継続を表示
   const month = keys.filter(k=>k.slice(0,7)===tk.slice(0,7) && k<=tk && active(S.days[k])).length;
   const total = themes.reduce((a,b)=>a+b,0);
-  return {themes, total, week, todayXP, streak, month, reached};
+  const wk0 = mk; const ticketLeft = (ticketUsed[wk0] && ticketUsed[wk0] < tk) ? 0 : 1;
+  return {themes, total, week, todayXP, streak, month, reached, ticketLeft};
 }
 /* ---------- 称号（記録から毎回計算） ---------- */
 function titles(s){
@@ -684,11 +718,42 @@ function titles(s){
   step('プロテイン N日', [10,30,100], protein, '日', 'プロテイン・リカバリードリンクを記録');
   step('全力プレー N回', [5,20,50], zen, '回', '夜のふり返りで「最後まで全力でやりきった」');
   step('試合出場 N試合', [5,10,20], gamesPlayed, '試合', '試合に出場する（試合記録から自動）');
+  const BT = battle(); step('先週の自分に勝った N回', [1,5,10], BT.win, '回', '今週のXPで、先週の自分に勝つ');
+  step('宝箱 N回', [1,10,30], cnt(D=>D.chest?1:0), '回', 'きょうのクエストを3つクリアする');
   return T;
 }
 function lvFrom(x, base){ let n = 1; while(base*(n)*(n+1) <= x) n++; return n; }   // LVn → n+1 に必要な累計 base*n*(n+1)
 function lvInfo(x, base){ const n = lvFrom(x,base); const cur = base*(n-1)*n, nxt = base*n*(n+1); return {lv:n, pct:Math.round((x-cur)/(nxt-cur)*100), toNext:nxt-x}; }
 
+/* ---------- 勝負：先週の自分 vs いまの自分（パパとの対決の前段） ---------- */
+function mondayOf(k){ const d = parseDk(k); return dk(addDays(d, -((d.getDay()+6)%7))); }
+function xpRange(fromK, toK){
+  let x = 0;
+  for(let d = parseDk(fromK); dk(d) <= toK; d = addDays(d,1)){ const k = dk(d); if(S.days[k]) x += dayXP(k, S.days[k]).reduce((a,b)=>a+b,0); }
+  (S.growth||[]).forEach(g=>{ if(g.date>=fromK && g.date<=toK) x += g.xp; });
+  return x;
+}
+function battle(){
+  const tk = todayKey(); const mk = mondayOf(tk); const idx = (parseDk(tk).getDay()+6)%7;
+  const pm = dk(addDays(parseDk(mk), -7));
+  const me = xpRange(mk, tk), ghost = xpRange(pm, dk(addDays(parseDk(pm), idx)));
+  const ghostFull = xpRange(pm, dk(addDays(parseDk(pm), 6)));
+  // これまでの週の勝敗（前の週と比べる）。データのある最初の週の翌週から数える
+  const keys = Object.keys(S.days).filter(k=>k>=AUTO_FROM).sort(); let win = 0, lose = 0, streakW = 0, last = null;
+  if(keys.length){
+    for(let w = dk(addDays(parseDk(mondayOf(keys[0])), 7)); w < mk; w = dk(addDays(parseDk(w), 7))){
+      const a = xpRange(w, dk(addDays(parseDk(w),6))), b = xpRange(dk(addDays(parseDk(w),-7)), dk(addDays(parseDk(w),-1)));
+      if(a > b){ win++; streakW++; last = 'win'; } else { lose++; streakW = 0; last = 'lose'; }
+    }
+  }
+  return {me, ghost, ghostFull, win, lose, streakW, last, idx};
+}
+function chestXP(k){ let h = 7; for(const c of k) h = (h*31 + c.charCodeAt(0)) % 100003; const r = h % 100; return r<35 ? 10 : r<65 ? 20 : r<85 ? 30 : r<96 ? 50 : 100; }
+function quests(k){
+  const D = day(k);
+  if(!D.quests || !D.quests.length){ D.quests = recommend().map(r=>r[0]).filter((id,i,a)=>MENU[id] && a.indexOf(id)===i).slice(0,3); save(); }
+  return D.quests;
+}
 /* ---------- おすすめ ---------- */
 function weekDone(){
   const td = today(); const monday = addDays(td, -((td.getDay()+6)%7));
@@ -759,72 +824,63 @@ function hdr(title, back, step){
 }
 function checkBox(on){ return '<span class="box" aria-hidden="true">'+(on?'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#1a1405" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>':'')+'</span>'; }
 
-/* --- ホーム --- */
+/* --- ホーム（v0.3 かんたんモード：1画面・1タップで記録） --- */
 function vHome(){
-  const s = summary(); const L = lvInfo(s.total,50); const td = today(); const D = S.days[todayKey()]||{};
-  const h = new Date().getHours();
-  const P = dayPlan(todayKey());
-  const auto = P.team ? (h<18 ? 'weekend' : 'night') : h<10 ? 'morning' : (h<18 || P.off) && h<19 ? 'back' : 'night';
-  const slot = slotPick||auto;
-  const cards = {
-    morning:{when:'朝', what:'朝のチェック', desc:'今日の予定・ゆうべ寝た時刻・体重', to:'morning', bg:'var(--t2)'},
-    back: P.off ? {when:'学校お休みの日', what:'宿題・テストと予定の確認', desc:'宿題とテスト、きょうの習い事の予定を確認しよう', to:'back1', bg:'var(--gold)'}
-               : {when:'帰り道（電車の5分）', what:'帰宅チェック', desc:'宿題とテスト、きょうの習い事の予定を確認しよう', to:'back1', bg:'var(--gold)'},
-    night:{when:'夜', what:'夜のふり返り', desc:'習い事に行ったか・今日がんばったことをタップ', to:'night1', bg:'var(--t1)'},
-    weekend:{when:'チームの日', what:'朝のチェック', desc:'今日の予定・ゆうべ寝た時刻・体重。夜は「夜のふり返り」へ', to:'morning', bg:'var(--t2)'},
-  };
-  const c = cards[slot];
-  const weekPct = Math.min(100, Math.round(s.week/WEEK_GREAT*100));
-  const TT = titles(s).filter(t=>t.got);
-  const badges = ['<span class="badge">夏トレ2026 クリア</span>'];
-  if(TT.length>1) badges.push('<span class="badge alt">称号 '+TT.length+'こ</span>');
+  const s = summary(); const L = lvInfo(s.total,50); const td = today(); const k = todayKey(); const D = day(k);
+  const B = battle(); const menus = D.menus||{};
+  const Q = quests(k); const qDone = Q.filter(id=>menus[id]).length;
+  const P = dayPlan(k);
+  const autoL = (P.items||[]).filter(it=>(it.xp||it.choice) && (D.lessons||{})[it.id]==='yes').map(it=>it.name);
+  if(D.team) autoL.unshift(D.team==='game'?'チームの試合':'チームの練習');
+  const lead = B.me - B.ghost;
+  const vsMsg = B.me===0 && B.ghost===0 ? 'きょうから勝負スタート！' : lead>0 ? '勝ってる！ このままにげきれ' : lead===0 ? '同点！ 1つ記録すれば勝ち越し' : 'あと '+(-lead)+'XP で逆転！';
+  const sw = D.sleep;
+  const sleepBtns = [[m(21),'21:00まで'],[m(21,30),'21:30'],[m(22),'22:00'],[m(22,30),'それより後']];
+  const other = MENUS.filter(M=>!Q.includes(M.id) && M.id!=='microcurrent');
+  const swim = swimAll(); const sl = swim[swim.length-1];
   return `
   <div class="topbar"><span class="small muted">${md(td)}</span><button class="back" data-go="parent">おうちの人</button></div>
   <button class="panel row" data-go="status" style="text-align:left;width:100%">
     <div class="lv"><small>LV</small><b>${L.lv}</b></div>
     <div class="grow stack" style="gap:6px">
-      <div class="row" style="gap:8px;flex-wrap:wrap"><h1 style="font-size:20px">こうき</h1>${badges.join('')}</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><h1 style="font-size:20px">こうき</h1><span class="badge">🔥 ${s.streak}日</span><span class="badge alt">おやすみチケット ${s.ticketLeft}</span></div>
       <div class="bar"><i style="width:${L.pct}%"></i></div>
       <span class="small muted">つぎのレベルまで あと<span class="num">${L.toNext}</span>XP</span>
     </div>
   </button>
-  ${(()=>{ const g = activeGoal(todayKey()); if(!g) return ''; const hit = goalHit(todayKey(), S.days[todayKey()]||{}); const mm = +g.to.slice(5,7);
-    return `<button class="panel stack" data-go="jishu" style="gap:6px;text-align:left;width:100%;border:2px solid var(--t4);background:linear-gradient(135deg, rgba(239,142,142,.18), var(--panel))">
-      <div class="row" style="gap:6px;flex-wrap:wrap"><span class="tag" style="background:var(--t4);color:#1a0d0d">${mm}月の目標</span><span class="small muted">${esc(g.who)}が自分で決めた</span></div>
-      <span style="font-family:var(--f-display);font-size:24px;line-height:1.3;color:var(--chalk)">${esc(g.text)}</span>
-      <span class="small" style="color:var(--chalk);opacity:.85">${esc(g.note||'')}</span>
-      <span class="small" style="font-weight:900;color:${hit?'var(--ok)':'var(--t4)'}">${hit?'きょうは達成！ +15XPボーナス':'きょうまだ：'+esc(g.how)+'で +15XP'}</span></button>`; })()}
-  ${(()=>{ const G = (S.growth||[]).filter(x=>x.date<=todayKey()).sort((a,b)=>a.date<b.date?1:-1); const x = G[0]; if(!x) return ''; const days = Math.round((parseDk(todayKey())-parseDk(x.date))/86400000); if(days>10) return '';
-    return `<button class="panel stack" data-go="status" style="gap:4px;text-align:left;width:100%;border-color:rgba(143,187,230,.5)"><div class="row" style="gap:6px"><span class="tag" style="background:var(--t7);color:#0c1626">パパ・ママから</span><span class="small muted">${esc(x.kind)}・${md(parseDk(x.date))}</span><span class="grow"></span><span class="small" style="color:var(--t7);font-weight:900">⑦ +${x.xp}XP</span></div><span class="small" style="color:var(--chalk)">${esc(x.text)}</span></button>`; })()}
-  <div class="stats3">
-    <div class="stat"><b>${s.streak}</b><span>日つづけている</span></div>
-    <div class="stat"><b>${s.month}</b><span>日 今月記録</span></div>
-    <div class="stat"><b>${s.todayXP}</b><span>XP きょう</span></div>
-  </div>
-  <div class="panel stack" style="gap:8px">
-    <div class="row"><span class="label grow">今週のXP</span><span class="num" style="font-size:20px">${s.week}</span><span class="small muted">/ 目標${WEEK_GOAL}</span></div>
-    <div class="bar"><i style="width:${weekPct}%;background:${s.week>=WEEK_GREAT?'var(--ok)':'var(--gold)'}"></i></div>
-    <span class="small muted">${s.week>=WEEK_GREAT?'がんばった週！ '+WEEK_GREAT+'XPこえ':s.week>=WEEK_GOAL?'今週の目標クリア！ '+WEEK_GREAT+'XPで「がんばった週」':'目標まで あと'+(WEEK_GOAL-s.week)+'XP'}</span>
-  </div>
-  <section class="panel stack" style="gap:10px;border-color:rgba(224,184,74,.5)">
-    <div class="row"><span class="badge">1分でOK</span><h2 class="grow">やったトレーニング・ケアを記録</h2></div>
-    <span class="small muted">まずはこれだけ。メニューやケアをタップするだけでOK</span>
-    <button class="btn" data-go="jishu">きょうの分を記録する</button>
-    <button class="btn ghost" data-act="jyesterday">きのうの分を記録する</button>
-  </section>
-  <div class="stack" style="gap:8px">
-    <div class="stack" style="gap:8px"><h2>時間があるとき</h2><span class="small muted">宿題・テストと、習い事の予定を確認しよう</span>
-      <div class="seg" style="gap:6px;flex-wrap:nowrap">${[['morning','朝'],['back',P.off?'日中':'帰り道'],['night','夜'],['weekend','チーム']].map(([id,l])=>`<button data-slot="${id}" aria-pressed="${slot===id}" style="min-width:0;min-height:36px;font-size:12.5px;padding:0 8px;white-space:nowrap">${l}</button>`).join('')}</div>
+  <section class="panel stack" style="gap:10px;border:2px solid var(--gold);background:linear-gradient(160deg, rgba(224,184,74,.14), var(--panel) 60%)">
+    <div class="row"><span class="badge">今週の勝負</span><span class="small muted grow">月〜${WD[(B.idx+1)%7]}のXPで勝負</span><span class="small" style="font-weight:900">${B.win}勝${B.lose}敗${B.streakW>=2?'・'+B.streakW+'連勝中':''}</span></div>
+    <div class="vs">
+      <div class="side"><span class="who">いまのこうき</span><span class="pts" style="color:${lead>=0?'var(--gold)':'var(--chalk)'}">${B.me}</span></div>
+      <span class="mid">VS</span>
+      <div class="side"><span class="who">先週のこうき</span><span class="pts" style="color:${lead<0?'var(--bad)':'var(--muted)'}">${B.ghost}</span></div>
     </div>
-    <button class="now" style="background:${c.bg}" data-go="${c.to}"><div class="when">${c.when}</div><div class="what">${c.what}</div><div class="desc">${c.desc}</div><span class="go">はじめる →</span></button>
-  </div>
+    <span style="text-align:center;font-weight:900;color:${lead>0?'var(--ok)':lead===0?'var(--gold)':'var(--warn)'}">${vsMsg}</span>
+    <span class="small muted" style="text-align:center">先週は1週間で ${B.ghostFull}XP。もうすぐパパも参戦予定！</span>
+  </section>
+  <section class="stack" style="gap:8px">
+    <div class="row"><h2 class="grow">きょうのクエスト</h2><span class="small muted"><span class="num" style="font-size:20px;color:var(--gold)">${qDone}</span> / 3</span></div>
+    ${Q.map((id,i)=>{ const M = MENU[id]; const on = !!menus[id]; return `<button class="quest" data-act="menu" data-id="${id}" aria-pressed="${on}"><span class="q-n">${on?'✓':i+1}</span><span class="grow" style="min-width:0"><b style="display:block">${esc(M.label)}</b><span class="small muted">${esc(M.sub||THEMES[M.th].name)}</span></span><span class="small" style="font-weight:900;color:${on?'var(--ok)':'var(--gold)'}">${on?'クリア':'+10'}</span></button>`; }).join('')}
+    ${D.chest ? `<div class="chest">宝箱 ゲット！ +${D.chest}XP　<span class="small muted">あしたもクエストがあるよ</span></div>`
+      : qDone>=3 ? `<button class="chest ready" data-act="chest">宝箱があいた！ タップしてあける</button>`
+      : `<div class="chest"><span class="small">クエストを3つクリアすると<b>宝箱</b>（10〜100XP）</span></div>`}
+  </section>
+  ${(()=>{ const G = (S.growth||[]).filter(x=>x.date<=k).sort((a,b)=>a.date<b.date?1:-1); const x = G[0]; if(!x || (parseDk(k)-parseDk(x.date))/86400000>10) return '';
+    return `<button class="panel stack" data-go="status" style="gap:4px;text-align:left;width:100%;border-color:rgba(143,187,230,.5)"><div class="row" style="gap:6px"><span class="tag" style="background:var(--t7);color:#0c1626">パパ・ママから</span><span class="small muted">+${x.xp}XP・${md(parseDk(x.date))}</span></div><span class="small">${esc(x.text.length>60?x.text.slice(0,60)+'…':x.text)}</span></button>`; })()}
+  ${autoL.length?`<div class="note">自動で記録ずみ：${autoL.map(esc).join('・')}　<span class="muted">（休んだときは「自主トレ」で直せる）</span></div>`:''}
+  <section class="stack" style="gap:8px"><h2>ほかにやったこと（タップで記録）</h2>
+    <div class="mgrid">${other.map(M=>{ const on = !!menus[M.id]; return `<button class="mcard" data-act="menu" data-id="${M.id}" aria-pressed="${on}"><span class="dot" style="background:${THEMES[M.th].color}"></span><span style="min-width:0">${esc(M.label)}</span></button>`; }).join('')}</div>
+  </section>
+  <section class="panel stack" style="gap:8px"><span class="label">ゆうべ寝た時刻（タップだけ）</span>
+    <div class="row" style="flex-wrap:wrap;gap:6px">${sleepBtns.map(([v,l])=>`<button class="qbtn" data-act="sleepq" data-v="${v}" aria-pressed="${sw===v}">${l}</button>`).join('')}</div>
+    ${sw!=null?`<span class="small" style="color:var(--gold)">${'★'.repeat(sleepStars(sw))}${'☆'.repeat(3-sleepStars(sw))}</span>`:''}
+  </section>
+  ${sl && sl.target ? `<button class="panel stack" data-go="swim" style="gap:4px;text-align:left;width:100%;border-color:rgba(232,106,95,.55)"><div class="row"><span class="tag" style="background:var(--bad);color:#1a0705">BOSS</span><b class="grow">スイミング 2分の壁</b><span class="small muted">2月に決戦</span></div><span class="small">いまのベスト ${swFmt(sl.t)}　あと <b style="color:var(--bad)">${Math.max(0,sl.t-sl.target).toFixed(2)}秒</b></span></button>` : ''}
   <div class="grid2">
-    <button class="panel" data-go="jishu" style="text-align:left"><h2>自主トレチェック</h2><span class="small muted">いつでも記録できる</span></button>
-    <button class="panel" data-go="status" style="text-align:left"><h2>ステータス</h2><span class="small muted">8テーマのレベル</span></button>
+    <button class="panel" data-act="jyesterday" style="text-align:left"><h2>きのうの分</h2><span class="small muted">わすれた日もつけられる</span></button>
+    <button class="panel" data-go="back1" style="text-align:left"><h2>宿題・テスト</h2><span class="small muted">時間があるときに確認</span></button>
   </div>
-  ${!(S.bkUrl && S.bkInfo && S.bkInfo.ok) && (td.getDay()===0 && S.lastBackup!==todayKey()) || (S.lastBackup && (parseDk(todayKey())-parseDk(S.lastBackup))/86400000>=8) ? '<button class="hint" data-go="parent" style="width:100%;text-align:left">日曜日はバックアップの日：おうちの人 →「記録をコピーする」</button>' : ''}
-  ${(()=>{ const ws = dk(addDays(td, -((td.getDay()+6)%7))); const has = Object.keys(S.days).some(k=>k>=ws && S.days[k].height); return (!has && td.getDay()>=1 && td.getDay()<=5) ? '<button class="hint" data-go="body" style="width:100%;text-align:left">今週の身長をまだはかっていないよ：ステータス →「からだの記録」</button>' : ''; })()}
-  <button class="btn ghost" data-act="backfill" data-n="1">前の日のふり返りをつける</button>
+  <button class="btn ghost" data-go="night1">夜のふり返り（やりたい日だけ）</button>
   <button class="btn ghost" data-act="rest" aria-pressed="${!!D.rest}">${D.rest?'きょうは休養日（継続はとぎれません）':'きょうは休養日にする'}</button>
   <p class="small muted" style="text-align:center">めざせ！全日本選手権優勝・ワールドシリーズ出場</p>`;
 }
@@ -1335,6 +1391,11 @@ document.addEventListener('click', e=>{
     case 'sleep': { D.sleep = Math.min(Math.max((D.sleep!=null?D.sleep:m(21)) + (+b.dataset.d), m(20)), m(23,30)); break; }
     case 'morningDone': { if(D.sleep==null) D.sleep = m(21); D.morningDone = true; afterChange(); go('home'); return; }
     case 'rest': D.rest = !D.rest; break;
+    case 'sleepq': { const v = +b.dataset.v; D.sleep = D.sleep===v ? null : v; break; }
+    case 'chest': { if(D.chest) return; const Q = D.quests||[]; if(Q.filter(id=>(D.menus||{})[id]).length < 3) return; D.chest = chestXP(k);
+      afterChange(); const box = document.getElementById('levelup');
+      box.innerHTML = `<div class="card stack" style="align-items:center"><span class="step">TREASURE</span><span class="big">+${D.chest}</span><p style="font-weight:900">${D.chest>=100?'超レア！！ 大当たり！':D.chest>=50?'レア！ やったね！':'宝箱ゲット！'}</p><p class="small muted">クエスト3つクリアのごほうび。あしたは何が出るかな？</p><button class="btn" data-act="lvclose">OK</button></div>`;
+      box.hidden = false; return; }
     case 'weighed': D.weighed = !(D.weighed||D.weight); if(!D.weighed) D.weight = null; break;
     case 'topen': statusOpen = statusOpen===+b.dataset.i ? null : +b.dataset.i; render(); return;
     case 'lvclose': document.getElementById('levelup').hidden = true; return;
