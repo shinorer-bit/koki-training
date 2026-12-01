@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="こうきトレ">
 <meta name="theme-color" content="#0c1626">
-<title>光揮トレーニング v0.3</title>
+<title>光揮トレーニング v0.4</title>
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html,body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@500;700;900&family=Barlow+Condensed:wght@600;700&display=swap">
@@ -124,6 +124,14 @@ p{margin:0}
 input[type=number],input[type=date],input[type=text],input[type=url],textarea{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--ground);padding:8px 10px;font-size:16px}
 textarea{min-height:120px;font-family:ui-monospace,monospace;font-size:12px}
 .sep{height:1px;background:var(--line)}
+/* v0.4 パパとの3本勝負 */
+.pvp{display:grid;grid-template-columns:1fr auto 1fr;gap:6px 8px;align-items:center;text-align:center}
+.pvp .rn{font-size:12px;font-weight:900;color:var(--muted)}
+.pvp .v{font-family:var(--f-num);font-size:24px;font-weight:700;line-height:1.1}
+.pvp .v small{font-size:12px;color:var(--muted);font-family:inherit;font-weight:700}
+.pvp .w{color:var(--gold)}
+.pvp .mk{font-size:13px;font-weight:900;min-width:64px}
+.result{border:2px solid var(--gold);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px;background:linear-gradient(160deg, rgba(224,184,74,.22), var(--panel) 70%)}
 /* v0.3 かんたんモード */
 .vs{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;text-align:center}
 .vs .side{display:flex;flex-direction:column;gap:2px;min-width:0}
@@ -359,11 +367,11 @@ function load(){
   try{ const raw = localStorage.getItem(KEY); if(raw){ const o = JSON.parse(raw); if(o && o.days) return o; } }catch(e){}
   return freshState();
 }
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+function save(){ PVPC = {}; try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 /* ---------- クラウドバックアップ（送るだけ。自動で読み戻さない） ---------- */
 let bkTimer = null, bkBusy = false, bkPending = false, bkList = null, bkPick = null;
 function bkPayload(){
-  const o = {}; Object.keys(S).forEach(k=>{ if(!['sheet','calDays','games','calInfo','gameInfo','bkInfo','bkUrl','mergedAt','bkHash','device','viewOnly','growth','growthInfo'].includes(k)) o[k] = S[k]; });
+  const o = {}; Object.keys(S).forEach(k=>{ if(!['sheet','calDays','games','calInfo','gameInfo','bkInfo','bkUrl','mergedAt','bkHash','device','viewOnly','growth','growthInfo','papa','papaInfo','rewards'].includes(k)) o[k] = S[k]; });
   return o;
 }
 async function cloudBackup(){
@@ -490,6 +498,24 @@ async function loadSheet(force){
         S.growthInfo = {at:Date.now(), n:S.growth.length, err:null};
       }catch(e4){ S.growthInfo = Object.assign({}, S.growthInfo||{}, {err:'成長の記録シートを読めません（公開設定を確認）'}); }
     }
+    if(gu){
+      try{
+        const r5 = await fetch(gu.replace(/([?&]gid=)\d+/, '$1'+PAPA_GID), {cache:'no-store'}); if(!r5.ok) throw new Error('HTTP '+r5.status);
+        const rows = parseCSV(await r5.text()); const h = (rows[0]||[]).map(x=>x.trim()); const ix = n=>h.indexOf(n);
+        if(ix('日付')<0) throw new Error('列なし');
+        const P = {};
+        rows.slice(1).forEach(r=>{ const k = toDk(r[ix('日付')]); if(!k) return; const plan = +(r[ix('予定のタスク数')]||'')||null; const dn = String(r[ix('できたタスク数')]||'').trim(); const bd = String(r[ix('22:30までに寝た')]||'').trim();
+          P[k] = {plan, done: dn==='' ? null : (+dn||0), bed: /○|〇|o|O|はい|1/.test(bd) ? true : /×|x|X|いいえ|0/.test(bd) ? false : null}; });
+        S.papa = P; S.papaInfo = {at:Date.now(), err:null};
+      }catch(e5){ S.papaInfo = Object.assign({}, S.papaInfo||{}, {err:'パパのシートを読めません'}); }
+      try{
+        const r6 = await fetch(gu.replace(/([?&]gid=)\d+/, '$1'+REWARD_GID), {cache:'no-store'}); if(!r6.ok) throw new Error('HTTP '+r6.status);
+        const rows = parseCSV(await r6.text()); const h = (rows[0]||[]).map(x=>x.trim()); const ix = n=>h.indexOf(n);
+        if(ix('勝った人')<0) throw new Error('列なし');
+        S.rewards = rows.slice(1).map(r=>({who:String(r[ix('勝った人')]||'').trim(), text:String(r[ix('ごほうび')]||'').trim()})).filter(x=>x.who && x.text);
+      }catch(e6){}
+    }
+    PVPC = {};
     autoCredit();
     save();
   }catch(e){
@@ -507,7 +533,7 @@ function allItems(){
 function lastDay(x){ return x.end || x.date; }
 
 /* ---------- Googleカレンダー（Koki Schedule）→「カレンダー」シート → アプリ ---------- */
-const GAME_GID = 3, GROWTH_GID = 6;
+const GAME_GID = 3, GROWTH_GID = 6, PAPA_GID = 7, REWARD_GID = 8;
 const CAL_GID = 4;   // スプレッドシート内「カレンダー」シートのID
 function gameUrl(){ const u = sheetUrl(); if(!u) return ''; return /[?&]gid=\d+/.test(u) ? u.replace(/([?&]gid=)\d+/, '$1'+GAME_GID) : ''; }
 function rowsToGames(rows){
@@ -622,7 +648,7 @@ function todayKey(){ return dk(today()); }
 function esc(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 /* ---------- XP計算（記録から毎回計算し直すので二重加算しない） ---------- */
-function dayXP(k, D){
+function dayXP(k, D, noPvp){
   const t = [0,0,0,0,0,0,0,0];
   const d = parseDk(k), w = d.getDay();
   const menus = D.menus||{};
@@ -653,6 +679,7 @@ function dayXP(k, D){
   Object.keys(D.jinkaku||{}).forEach(id=>{ if(D.jinkaku[id]) t[6] += 10; });
   if(D.height) t[7] += 10;
   if(D.chest) t[0] += D.chest;
+  if(!noPvp) t[0] += pvpBonus(k);
   if(goalHit(k, D)){ const g = activeGoal(k); t[g.th] += 15; }
   return t;
 }
@@ -720,6 +747,8 @@ function titles(s){
   step('試合出場 N試合', [5,10,20], gamesPlayed, '試合', '試合に出場する（試合記録から自動）');
   const BT = battle(); step('先週の自分に勝った N回', [1,5,10], BT.win, '回', '今週のXPで、先週の自分に勝つ');
   step('宝箱 N回', [1,10,30], cnt(D=>D.chest?1:0), '回', 'きょうのクエストを3つクリアする');
+  const PR = pvpRecord(); step('パパに勝った N回', [1,5,10], PR.w, '回', 'パパとの3本勝負に勝つ');
+  step('親子で協力 N回', [1,5,10], PR.coop, '回', '2人の達成率の平均が'+PVP_COOP+'%をこえる');
   return T;
 }
 function lvFrom(x, base){ let n = 1; while(base*(n)*(n+1) <= x) n++; return n; }   // LVn → n+1 に必要な累計 base*n*(n+1)
@@ -747,6 +776,87 @@ function battle(){
     }
   }
   return {me, ghost, ghostFull, win, lose, streakW, last, idx};
+}
+/* ---------- パパとの3本勝負（月〜日で集計、月曜に結果発表） ---------- */
+const PVP_FROM = '2026-11-30';           // 最初の週（11/30〜12/6、12/7に結果発表）
+const PAPA_PLAN = [5,9,8,9,8,9,6];      // Life Reset の予定タスク数（日〜土）
+const PVP_COOP = 80, PVP_WIN_XP = 30, PVP_COOP_XP = 50;
+const DEF_REWARDS = [{who:'こうき',text:'週末の夕ごはんのメニューを決められる'},{who:'こうき',text:'パパとのキャッチボール・ノックを30分（好きなメニューで）'},{who:'こうき',text:'好きなおやつを1つ'},{who:'パパ',text:'こうきがパパの肩たたき5分'},{who:'パパ',text:'こうきが週末の食器洗いを1回'},{who:'引き分け',text:'2人で好きなアイスを1つずつ'}];
+let PVPC = {};
+function papaPlan(k){ const P = (S.papa||{})[k]; return (P && P.plan) || PAPA_PLAN[parseDk(k).getDay()]; }
+function pvp(mk, toK){
+  const ck = mk+'|'+toK; if(PVPC[ck]) return PVPC[ck];
+  const end = dk(addDays(parseDk(mk),6)); if(!toK || toK > end) toK = end;
+  const PP = S.papa||{};
+  let xp = 0; for(let d = parseDk(mk); dk(d) <= toK; d = addDays(d,1)){ const k = dk(d); if(S.days[k]) xp += dayXP(k, S.days[k], true).reduce((a,b)=>a+b,0); }
+  (S.growth||[]).forEach(g=>{ if(g.date>=mk && g.date<=toK) xp += g.xp; });
+  let pDone = 0, pPlan = 0, kBed = 0, pBed = 0, kDays = 0, pDays = 0, pLast = null;
+  for(let i = 0; i < 7; i++){
+    const k = dk(addDays(parseDk(mk), i)); pPlan += papaPlan(k);
+    if(k > toK) continue;
+    const D = S.days[k], P = PP[k];
+    if(P && (P.done != null || P.bed != null)) pLast = k;
+    if(P && P.done != null){ pDone += P.done; if(P.done*2 >= papaPlan(k)) pDays++; }
+    if(D && (active(D) || D.team || D.rest)) kDays++;
+    if(D && D.sleep != null && D.sleep <= m(21)) kBed++;           // こうき：朝につける「ゆうべ寝た時刻」
+    const pn = dk(addDays(parseDk(mk), i-1)); const Pn = PP[pn];     // パパ：前の日曜の夜〜土曜の夜
+    if(Pn && Pn.bed) pBed++;
+  }
+  const kp = Math.min(100, Math.round(xp/WEEK_GREAT*100)), pp = pPlan ? Math.min(100, Math.round(pDone/pPlan*100)) : 0;
+  const R = [
+    {name:'トレーニング', sub:'目標の達成率', k:kp, p:pp, unit:'%', kd:xp+'XP / '+WEEK_GREAT, pd:pDone+' / '+pPlan+'タスク'},
+    {name:'早寝', sub:'こうき21:00・パパ22:30まで', k:kBed, p:pBed, unit:'回'},
+    {name:'つづける', sub:'やった日の数', k:kDays, p:pDays, unit:'日'}];
+  R.forEach(r=>{ r.win = r.k>r.p ? 'k' : r.k<r.p ? 'p' : 'd'; });
+  const kw = R.filter(r=>r.win==='k').length, pw = R.filter(r=>r.win==='p').length;
+  const res = {mk, toK, R, kw, pw, result: kw>pw ? 'k' : kw<pw ? 'p' : 'd', coop: (kp+pp)/2 >= PVP_COOP, kp, pp, hasPapa: Object.keys(PP).some(k=>k>=mk && k<=end && PP[k].done!=null), pLast};
+  PVPC[ck] = res; return res;
+}
+function pvpLast(){   // 先週の結果（月曜に発表）
+  const mk = mondayOf(todayKey()); const pm = dk(addDays(parseDk(mk), -7));
+  return pm >= PVP_FROM ? pvp(pm) : null;
+}
+function pvpRecord(){
+  const mk = mondayOf(todayKey()); let w = 0, l = 0, d = 0, coop = 0;
+  for(let x = PVP_FROM; x < mk; x = dk(addDays(parseDk(x),7))){ const r = pvp(x); if(!r.hasPapa) continue; if(r.result==='k') w++; else if(r.result==='p') l++; else d++; if(r.coop) coop++; }
+  return {w, l, d, coop};
+}
+function pvpBonus(k){   // 結果発表の月曜に、勝ち +30XP・協力ボーナス +50XP
+  const d = parseDk(k); if(d.getDay() !== 1) return 0;
+  const pm = dk(addDays(d, -7)); if(pm < PVP_FROM) return 0;
+  const r = pvp(pm); if(!r.hasPapa) return 0;
+  return (r.result==='k' ? PVP_WIN_XP : 0) + (r.coop ? PVP_COOP_XP : 0);
+}
+function rewardsFor(who){ const L = (S.rewards && S.rewards.length ? S.rewards : DEF_REWARDS); return L.filter(x=>x.who===who); }
+function pvpCard(){
+  const k = todayKey(); const mk = mondayOf(k); const idx = (parseDk(k).getDay()+6)%7;
+  const T = pvp(mk, k); const L = pvpLast(); const REC = pvpRecord();
+  const who = w=> w==='k' ? 'こうき' : w==='p' ? 'パパ' : '引き分け';
+  let banner = '';
+  if(L && L.hasPapa){
+    const big = idx <= 1;
+    const title = L.result==='k' ? 'こうきの勝ち！' : L.result==='p' ? 'パパの勝ち' : '引き分け';
+    const rw = rewardsFor(who(L.result));
+    const bonus = (L.result==='k' ? PVP_WIN_XP : 0) + (L.coop ? PVP_COOP_XP : 0);
+    banner = big ? `<div class="result"><div class="row"><span class="badge">先週の結果発表</span><span class="small muted grow">${md(parseDk(L.mk))}〜</span></div>
+      <div style="text-align:center"><span class="num" style="font-size:34px;font-weight:700">${L.kw} - ${L.pw}</span><br><b style="font-size:20px;color:${L.result==='k'?'var(--gold)':L.result==='p'?'var(--chalk)':'var(--gold)'}">${title}</b></div>
+      ${L.R.map(r=>`<span class="small">${r.name}：こうき ${r.k}${r.unit} ／ パパ ${r.p}${r.unit}　<b style="color:var(--gold)">${r.win==='k'?'こうき':r.win==='p'?'パパ':'引き分け'}</b></span>`).join('')}
+      ${bonus?`<span class="small" style="color:var(--ok);font-weight:900">+${bonus}XP ゲット！${L.result==='k'?'（勝ち +'+PVP_WIN_XP+'）':''}${L.coop?'（協力ボーナス +'+PVP_COOP_XP+'）':''}</span>`:''}
+      ${rw.length?`<span class="label">${L.result==='d'?'ごほうび':who(L.result)+'のごほうび（1つえらぶ）'}</span>${rw.map(x=>`<span class="small">・${esc(x.text)}</span>`).join('')}`:''}
+    </div>` : `<span class="small muted" style="text-align:center">先週は ${L.kw}-${L.pw} で${title}</span>`;
+  }
+  const lead = T.kw - T.pw;
+  const msg = !T.hasPapa && !T.pLast ? 'パパの記録はまだ。きょうの夜から入るよ' : lead>0 ? 'いまは こうきがリード！' : lead<0 ? 'パパがリード中。ぎゃくてんしよう！' : 'いまは 同点！';
+  return `${banner}
+  <section class="panel stack" style="gap:10px;border:2px solid var(--gold);background:linear-gradient(160deg, rgba(224,184,74,.14), var(--panel) 60%)">
+    <div class="row" style="flex-wrap:wrap;gap:6px"><span class="badge">パパと3本勝負</span><span class="small muted grow">月〜日・2本先取</span><span class="small" style="font-weight:900">${REC.w}勝${REC.l}敗${REC.d?REC.d+'分':''}</span></div>
+    <div class="pvp">
+      <span class="rn">こうき</span><span class="num" style="font-size:28px;font-weight:700;color:var(--gold)">${T.kw} - ${T.pw}</span><span class="rn">パパ</span>
+      ${T.R.map(r=>`<span class="v ${r.win==='k'?'w':''}">${r.k}<small>${r.unit}</small></span><span class="mk">${r.name}<br><span class="small muted" style="font-weight:700">${r.win==='k'?'◀ こうき':r.win==='p'?'パパ ▶':'＝'}</span></span><span class="v ${r.win==='p'?'w':''}">${r.p}<small>${r.unit}</small></span>`).join('')}
+    </div>
+    <span style="text-align:center;font-weight:900;color:${lead>0?'var(--ok)':lead<0?'var(--warn)':'var(--gold)'}">${msg}</span>
+    <span class="small muted" style="text-align:center">トレーニングは週${WEEK_GREAT}XPが100%。2人の平均が${PVP_COOP}%をこえたら協力ボーナス +${PVP_COOP_XP}XP${T.pLast?'。パパの記録は'+md(parseDk(T.pLast))+'まで':''}</span>
+  </section>`;
 }
 function chestXP(k){ let h = 7; for(const c of k) h = (h*31 + c.charCodeAt(0)) % 100003; const r = h % 100; return r<35 ? 10 : r<65 ? 20 : r<85 ? 30 : r<96 ? 50 : 100; }
 function quests(k){
@@ -848,15 +958,16 @@ function vHome(){
       <span class="small muted">つぎのレベルまで あと<span class="num">${L.toNext}</span>XP</span>
     </div>
   </button>
-  <section class="panel stack" style="gap:10px;border:2px solid var(--gold);background:linear-gradient(160deg, rgba(224,184,74,.14), var(--panel) 60%)">
-    <div class="row"><span class="badge">今週の勝負</span><span class="small muted grow">月〜${WD[(B.idx+1)%7]}のXPで勝負</span><span class="small" style="font-weight:900">${B.win}勝${B.lose}敗${B.streakW>=2?'・'+B.streakW+'連勝中':''}</span></div>
+  ${pvpCard()}
+  <section class="panel stack" style="gap:10px">
+    <div class="row"><span class="badge">先週の自分と勝負</span><span class="small muted grow">月〜${WD[(B.idx+1)%7]}のXPで勝負</span><span class="small" style="font-weight:900">${B.win}勝${B.lose}敗${B.streakW>=2?'・'+B.streakW+'連勝中':''}</span></div>
     <div class="vs">
       <div class="side"><span class="who">いまのこうき</span><span class="pts" style="color:${lead>=0?'var(--gold)':'var(--chalk)'}">${B.me}</span></div>
       <span class="mid">VS</span>
       <div class="side"><span class="who">先週のこうき</span><span class="pts" style="color:${lead<0?'var(--bad)':'var(--muted)'}">${B.ghost}</span></div>
     </div>
     <span style="text-align:center;font-weight:900;color:${lead>0?'var(--ok)':lead===0?'var(--gold)':'var(--warn)'}">${vsMsg}</span>
-    <span class="small muted" style="text-align:center">先週は1週間で ${B.ghostFull}XP。もうすぐパパも参戦予定！</span>
+    <span class="small muted" style="text-align:center">先週は1週間で ${B.ghostFull}XP</span>
   </section>
   <section class="stack" style="gap:8px">
     <div class="row"><h2 class="grow">きょうのクエスト</h2><span class="small muted"><span class="num" style="font-size:20px;color:var(--gold)">${qDone}</span> / 3</span></div>
